@@ -23,6 +23,7 @@ readonly DISTRO=${DISTRO//\"}
 # NOTE: the kata runtime class must be the first
 readonly RUNTIME_CLASSES=( \
   "kata" \
+  "kata-prebuilt" \
   "kata-cc" \
   "kata-nvidia-gpu" \
   "kata-cc-nvidia-gpu" \
@@ -305,6 +306,8 @@ copy_dynamic_libraries() {
         /usr/local/bin/confidential-data-hub \
         /usr/bin/kata-agent
     do
+        # kata-prebuilt has no guest components
+        [ -e "${DRACUT_ROOTFS}${exe}" ] || continue
         ldd ${DRACUT_ROOTFS}${exe} | sed -nE 's|.*=>[[:space:]]+/lib64/([^[:space:]]+).*|\1|p' | xargs -r -I '{}' rsync -vaL /lib64/{} ${DRACUT_ROOTFS}/lib64/
     done
     unset LD_LIBRARY_PATH
@@ -333,6 +336,23 @@ make_kata_adjustments_to_dracut_rootfs()
                 ./rootfs-builder/rootfs.sh \
                 -o ${osbuilder_version} \
                 -r ${DRACUT_ROOTFS}
+            ;;
+        "kata-prebuilt")
+            # Same guest as kata, but pre-built with a fixed guest kernel and
+            # the podvm-payload agent. Used by the OSC DaemonSet install mode.
+            AGENT_SOURCE_BIN="${agent_source_bin}" \
+            AGENT_POLICY="yes" \
+            AGENT_POLICY_FILE="${permissive_agent_policy}" \
+            PAUSE_IMAGE_TARBALL="${ARG_PAUSE_IMAGE_TARBALL}" \
+                ${ARG_OSBUILDER_DIR}/rootfs-builder/rootfs.sh \
+                -o ${osbuilder_version} \
+                -r ${DRACUT_ROOTFS}
+
+            copy_dynamic_libraries
+
+            info "Copy the systemd-remount-fs.service"
+            cp /usr/lib/systemd/system/systemd-remount-fs.service ${DRACUT_ROOTFS}/usr/lib/systemd/system/
+            cp /usr/lib/systemd/systemd-remount-fs ${DRACUT_ROOTFS}/usr/lib/systemd/
             ;;
         "kata-cc")
             AGENT_SOURCE_BIN="${agent_source_bin}" \
